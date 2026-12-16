@@ -578,7 +578,6 @@ export function HrDashboard() {
 
         <main className="mx-auto max-w-[1600px] px-4 pb-10 pt-7 sm:px-6 lg:px-8" id="overview">
           {error && <p className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300" role="alert">{error}</p>}
-          {notice && <p className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300" role="status">{notice}</p>}
 
           <OverviewSection
             summary={summary}
@@ -637,6 +636,20 @@ export function HrDashboard() {
           <DashboardFooter />
         </main>
       </div>
+
+      {notice && (
+        <div className="fixed right-4 top-4 z-[60] flex w-[calc(100%-2rem)] max-w-md items-start justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 shadow-lg shadow-slate-900/10 dark:border-emerald-900/60 dark:bg-emerald-950/95 dark:text-emerald-300">
+          <p role="status" aria-live="polite">{notice}</p>
+          <button
+            className="shrink-0 rounded px-1 text-lg leading-5 text-emerald-700 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-emerald-300 dark:hover:bg-emerald-900"
+            type="button"
+            aria-label={t("close")}
+            onClick={() => setNotice("")}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {formKind && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeForm(); }}>
