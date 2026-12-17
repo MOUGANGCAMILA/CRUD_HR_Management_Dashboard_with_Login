@@ -11,7 +11,7 @@ class Department extends Model
 
     protected $primaryKey = 'department_id';
 
-    public $incrementing = false;
+    public $incrementing = true;
 
     public $timestamps = false;
 

@@ -62,9 +62,11 @@ export function DashboardSidebar() {
 
 export function DashboardHeader({
   user,
+  onChangePassword,
   onSignOut,
 }: {
   user: User;
+  onChangePassword: () => void;
   onSignOut: () => void;
 }) {
   const locale = useLocale();
@@ -156,6 +158,16 @@ export function DashboardHeader({
             <span className="hidden max-w-36 truncate text-sm font-medium text-slate-700 dark:text-slate-200 sm:block">
               {user.name}
             </span>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={onChangePassword}
+              aria-label={t("changePassword")}
+              title={t("changePassword")}
+            >
+              <Icon name="key" />
+              <span className="hidden sm:inline">{t("changePassword")}</span>
+            </button>
             <button
               type="button"
               className={secondaryButtonClass}

@@ -12,7 +12,7 @@ class Staff extends Model
 
     protected $primaryKey = 'staff_id';
 
-    public $incrementing = false;
+    public $incrementing = true;
 
     public $timestamps = false;
 

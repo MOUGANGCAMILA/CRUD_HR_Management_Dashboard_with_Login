@@ -8,7 +8,6 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DepartmentController extends Controller
@@ -29,7 +28,7 @@ class DepartmentController extends Controller
                 });
             })
             ->when($location !== '', fn ($query) => $query->where('location', $location))
-            ->orderBy('department_name')
+            ->orderBy('department_id')
             ->paginate($perPage);
 
         return response()->json([
@@ -131,10 +130,7 @@ class DepartmentController extends Controller
     {
         return $request->validate([
             'department_id' => [
-                $department ? 'prohibited' : 'required',
-                'integer',
-                'min:1',
-                Rule::unique('departments', 'department_id'),
+                'prohibited',
             ],
             'department_name' => ['required', 'string', 'max:100'],
             'location' => ['required', 'string', 'max:100'],

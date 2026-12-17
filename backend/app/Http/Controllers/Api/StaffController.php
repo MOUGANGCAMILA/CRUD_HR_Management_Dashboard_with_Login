@@ -191,10 +191,7 @@ class StaffController extends Controller
     {
         return $request->validate([
             'staff_id' => [
-                $staff ? 'prohibited' : 'required',
-                'integer',
-                'min:1',
-                Rule::unique('staff', 'staff_id'),
+                'prohibited',
             ],
             'first_name' => ['required', 'string', 'max:50'],
             'last_name' => ['required', 'string', 'max:50'],

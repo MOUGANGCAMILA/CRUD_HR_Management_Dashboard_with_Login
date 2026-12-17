@@ -5,7 +5,12 @@ namespace Tests\Feature;
 use App\Models\Department;
 use App\Models\Staff;
 use App\Models\User;
+use Illuminate\Auth\Notifications\ResetPassword as ResetPasswordNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -51,11 +56,17 @@ class HrApiTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
 
-        $this->postJson('/api/departments', $this->departmentData(11, 'People'))
-            ->assertCreated()
-            ->assertJsonPath('department_id', 11);
+        $departmentInput = $this->departmentData(11, 'People');
+        $this->postJson('/api/departments', $departmentInput)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['department_id']);
 
-        $this->putJson('/api/departments/11', [
+        unset($departmentInput['department_id']);
+        $this->postJson('/api/departments', $departmentInput)
+            ->assertCreated()
+            ->assertJsonPath('department_id', 1);
+
+        $this->putJson('/api/departments/1', [
             'department_name' => 'People Operations',
             'location' => 'Austin',
             'annual_budget' => 100000,
@@ -69,8 +80,8 @@ class HrApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('total', 1);
 
-        $this->deleteJson('/api/departments/11')->assertNoContent();
-        $this->assertDatabaseMissing('departments', ['department_id' => 11]);
+        $this->deleteJson('/api/departments/1')->assertNoContent();
+        $this->assertDatabaseMissing('departments', ['department_id' => 1]);
     }
 
     public function test_department_cannot_be_deleted_while_staff_are_assigned(): void
@@ -84,6 +95,18 @@ class HrApiTest extends TestCase
         $this->assertDatabaseHas('departments', ['department_id' => 12]);
     }
 
+    public function test_departments_are_listed_in_id_order(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Department::create($this->departmentData(20, 'Accounting'));
+        Department::create($this->departmentData(10, 'Zoology'));
+
+        $this->getJson('/api/departments')
+            ->assertOk()
+            ->assertJsonPath('data.0.department_id', 10)
+            ->assertJsonPath('data.1.department_id', 20);
+    }
+
     public function test_staff_records_can_be_created_updated_and_deleted(): void
     {
         Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
@@ -93,9 +116,15 @@ class HrApiTest extends TestCase
             'job_title' => 'Director',
         ]));
 
-        $this->postJson('/api/staff', $this->staffData(401, $department->department_id, [
+        $staffInput = $this->staffData(401, $department->department_id, [
             'manager_id' => 400,
-        ]))->assertCreated()
+        ]);
+        $this->postJson('/api/staff', $staffInput)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['staff_id']);
+
+        unset($staffInput['staff_id']);
+        $this->postJson('/api/staff', $staffInput)->assertCreated()
             ->assertJsonPath('staff_id', 401)
             ->assertJsonPath('manager.staff_id', 400);
 
@@ -145,7 +174,7 @@ class HrApiTest extends TestCase
             'manager_id' => 301,
             'department_id' => 999,
         ])->assertUnprocessable()
-            ->assertJsonValidationErrors(['manager_id', 'department_id']);
+            ->assertJsonValidationErrors(['staff_id', 'manager_id', 'department_id']);
     }
 
     public function test_login_uses_the_stateful_sanctum_session(): void
@@ -169,6 +198,174 @@ class HrApiTest extends TestCase
             ->getJson('/api/me')
             ->assertOk()
             ->assertJsonPath('email', 'hr@example.com');
+    }
+
+    public function test_hr_admin_can_change_password_after_verifying_current_password(): void
+    {
+        $user = User::factory()->create([
+            'is_hr_admin' => true,
+            'password' => 'current-password',
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/password', [
+            'current_password' => 'incorrect-password',
+            'password' => 'new-secure-password',
+            'password_confirmation' => 'new-secure-password',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['current_password']);
+
+        $this->postJson('/api/password', [
+            'current_password' => 'current-password',
+            'password' => 'new-secure-password',
+            'password_confirmation' => 'different-secure-password',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['password']);
+
+        $this->postJson('/api/password', [
+            'current_password' => 'current-password',
+            'password' => 'new-secure-password',
+            'password_confirmation' => 'new-secure-password',
+        ])->assertOk();
+
+        $updatedPassword = $user->fresh()->getAuthPassword();
+        $this->assertTrue(Hash::check('new-secure-password', $updatedPassword));
+        $this->assertFalse(Hash::check('current-password', $updatedPassword));
+    }
+
+    public function test_password_reset_requests_are_generic_and_only_email_hr_admins(): void
+    {
+        Notification::fake();
+        $admin = User::factory()->create([
+            'is_hr_admin' => true,
+            'email' => 'admin@example.com',
+        ]);
+        $employee = User::factory()->create([
+            'is_hr_admin' => false,
+            'email' => 'employee@example.com',
+        ]);
+        $message = 'If that email belongs to an HR administrator, a password reset link has been sent.';
+
+        $this->postJson('/api/password/forgot', ['email' => $admin->email])
+            ->assertOk()
+            ->assertExactJson(['message' => $message]);
+        $this->postJson('/api/password/forgot', ['email' => $employee->email])
+            ->assertOk()
+            ->assertExactJson(['message' => $message]);
+        $this->postJson('/api/password/forgot', ['email' => 'unknown@example.com'])
+            ->assertOk()
+            ->assertExactJson(['message' => $message]);
+
+        Notification::assertSentTo(
+            $admin,
+            ResetPasswordNotification::class,
+            function (ResetPasswordNotification $notification) use ($admin): bool {
+                $resetUrl = $notification->toMail($admin)->actionUrl;
+
+                return str_starts_with($resetUrl, config('app.frontend_url').'/en/reset-password?')
+                    && str_contains($resetUrl, 'token=')
+                    && str_contains($resetUrl, 'email=admin%40example.com');
+            },
+        );
+        Notification::assertNotSentTo($employee, ResetPasswordNotification::class);
+    }
+
+    public function test_password_reset_links_rotate_and_expire_after_one_hour(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create([
+            'is_hr_admin' => true,
+            'email' => 'rotate@example.com',
+        ]);
+
+        $this->postJson('/api/password/forgot', ['email' => $user->email])->assertOk();
+        $firstToken = Notification::sent($user, ResetPasswordNotification::class)
+            ->first()
+            ->token;
+
+        $this->postJson('/api/password/forgot', ['email' => $user->email])->assertOk();
+        $notifications = Notification::sent($user, ResetPasswordNotification::class);
+        $this->assertCount(2, $notifications);
+        $currentToken = $notifications->last()->token;
+        $this->assertNotSame($firstToken, $currentToken);
+
+        $credentials = [
+            'email' => $user->email,
+            'password' => 'new-secure-password',
+            'password_confirmation' => 'new-secure-password',
+        ];
+
+        $this->postJson('/api/password/reset', [
+            ...$credentials,
+            'token' => $firstToken,
+        ])->assertUnprocessable();
+        $this->postJson('/api/password/reset', [
+            ...$credentials,
+            'token' => $currentToken,
+        ])->assertOk();
+        $this->postJson('/api/password/reset', [
+            ...$credentials,
+            'token' => $currentToken,
+        ])->assertUnprocessable();
+
+        $expiringUser = User::factory()->create([
+            'is_hr_admin' => true,
+            'email' => 'expiring@example.com',
+        ]);
+        $expiringToken = Password::broker()->createToken($expiringUser);
+
+        Carbon::setTestNow(now()->addMinutes(61));
+        try {
+            $this->postJson('/api/password/reset', [
+                'email' => $expiringUser->email,
+                'token' => $expiringToken,
+                'password' => 'another-secure-password',
+                'password_confirmation' => 'another-secure-password',
+            ])->assertUnprocessable();
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_password_reset_requires_a_valid_token_and_changes_the_password(): void
+    {
+        $user = User::factory()->create([
+            'is_hr_admin' => true,
+            'email' => 'reset@example.com',
+            'password' => 'old-password',
+        ]);
+        $token = Password::broker()->createToken($user);
+        $credentials = [
+            'email' => $user->email,
+            'password' => 'new-secure-password',
+            'password_confirmation' => 'new-secure-password',
+        ];
+        $headers = ['Origin' => 'http://localhost:3000'];
+
+        $this->withHeaders($headers)
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'old-password',
+            ])->assertOk();
+
+        $this->withHeaders($headers)->postJson('/api/password/reset', [
+            ...$credentials,
+            'token' => 'invalid-token',
+        ])->assertUnprocessable();
+        $this->assertTrue(Hash::check('old-password', $user->fresh()->getAuthPassword()));
+
+        $this->withHeaders($headers)->postJson('/api/password/reset', [
+            ...$credentials,
+            'token' => $token,
+        ])->assertOk();
+
+        $this->withHeaders($headers)
+            ->getJson('/api/me')
+            ->assertUnauthorized();
+
+        $updatedPassword = $user->fresh()->getAuthPassword();
+        $this->assertTrue(Hash::check('new-secure-password', $updatedPassword));
+        $this->assertFalse(Hash::check('old-password', $updatedPassword));
     }
 
     public function test_authenticated_non_admins_cannot_access_hr_data(): void

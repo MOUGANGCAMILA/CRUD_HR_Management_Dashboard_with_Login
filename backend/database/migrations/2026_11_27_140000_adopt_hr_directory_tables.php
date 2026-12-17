@@ -11,7 +11,10 @@ return new class extends Migration
     {
         if (! Schema::hasTable('departments')) {
             Schema::create('departments', function (Blueprint $table) {
-                $table->integer('department_id')->primary();
+                $table->integer('department_id', true);
+                if (DB::connection()->getDriverName() !== 'sqlite') {
+                    $table->primary('department_id');
+                }
                 $table->string('department_name', 100);
                 $table->string('location', 100);
                 $table->decimal('annual_budget', 14, 2);
@@ -20,7 +23,10 @@ return new class extends Migration
 
         if (! Schema::hasTable('staff')) {
             Schema::create('staff', function (Blueprint $table) {
-                $table->integer('staff_id')->primary();
+                $table->integer('staff_id', true);
+                if (DB::connection()->getDriverName() !== 'sqlite') {
+                    $table->primary('staff_id');
+                }
                 $table->string('first_name', 50);
                 $table->string('last_name', 50);
                 $table->string('gender', 20);

@@ -30,11 +30,10 @@ import { FormActions } from "./hr-ui";
 
 type DepartmentInput = Pick<
   Department,
-  "department_id" | "department_name" | "location" | "annual_budget"
+  "department_name" | "location" | "annual_budget"
 >;
 
 type StaffInput = {
-  staff_id: number | "";
   first_name: string;
   last_name: string;
   gender: string;
@@ -47,15 +46,19 @@ type StaffInput = {
   is_active: "0" | "1";
 };
 
+type PasswordChangeInput = {
+  current_password: string;
+  password: string;
+  password_confirmation: string;
+};
+
 const EMPTY_DEPARTMENT: DepartmentInput = {
-  department_id: 0,
   department_name: "",
   location: "",
   annual_budget: "",
 };
 
 const EMPTY_STAFF: StaffInput = {
-  staff_id: "",
   first_name: "",
   last_name: "",
   gender: "",
@@ -66,6 +69,12 @@ const EMPTY_STAFF: StaffInput = {
   hire_date: "",
   manager_id: "",
   is_active: "1",
+};
+
+const EMPTY_PASSWORD_CHANGE: PasswordChangeInput = {
+  current_password: "",
+  password: "",
+  password_confirmation: "",
 };
 
 function queryString(values: Record<string, string | number | undefined>): string {
@@ -87,16 +96,31 @@ function LoginForm({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<"signIn" | "forgotPassword">("signIn");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      onLogin(await login(email, password));
+      if (mode === "forgotPassword") {
+        await api("/password/forgot", {
+          method: "POST",
+          body: JSON.stringify({ email }),
+        });
+        setNotice(t("passwordResetRequestSent"));
+      } else {
+        onLogin(await login(email, password));
+      }
     } catch (requestError) {
       setError(
-        requestError instanceof Error ? requestError.message : t("loginError"),
+        requestError instanceof Error
+          ? requestError.message
+          : mode === "forgotPassword"
+            ? t("passwordResetRequestError")
+            : t("loginError"),
       );
     } finally {
       setBusy(false);
@@ -135,8 +159,14 @@ function LoginForm({
               <span className="text-sm font-bold tracking-[0.08em] text-slate-900 dark:text-white">Rumi go</span>
             </div>
             <p className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">{t("secureWorkspace")}</p>
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-950 dark:text-white">{t("signInTitle")}</h1>
-            <p className="mt-3 text-sm leading-6 text-slate-500 dark:text-slate-400">{t("signInDescription")}</p>
+            <h1 className="text-3xl font-semibold tracking-tight text-slate-950 dark:text-white">
+              {mode === "signIn" ? t("signInTitle") : t("forgotPasswordTitle")}
+            </h1>
+            <p className="mt-3 text-sm leading-6 text-slate-500 dark:text-slate-400">
+              {mode === "signIn"
+                ? t("signInDescription")
+                : t("forgotPasswordDescription")}
+            </p>
 
             <form className="mt-8 grid gap-5" onSubmit={submit}>
               <label className="grid gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -150,20 +180,27 @@ function LoginForm({
                   onChange={(event) => setEmail(event.target.value)}
                 />
               </label>
-              <label className="grid gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
-                {t("password")}
-                <input
-                  className="h-12 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:ring-4 focus:ring-emerald-600/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
-                  autoComplete="current-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
+              {mode === "signIn" && (
+                <label className="grid gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+                  {t("password")}
+                  <input
+                    className="h-12 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:ring-4 focus:ring-emerald-600/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
+                    autoComplete="current-password"
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </label>
+              )}
               {error && (
                 <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300" role="alert">
                   {error}
+                </p>
+              )}
+              {notice && (
+                <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300" role="status">
+                  {notice}
                 </p>
               )}
               <button
@@ -171,9 +208,26 @@ function LoginForm({
                 disabled={busy}
               >
                 {busy && <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
-                {busy ? t("signingIn") : t("signIn")}
+                {mode === "signIn"
+                  ? busy
+                    ? t("signingIn")
+                    : t("signIn")
+                  : busy
+                    ? t("sendingResetLink")
+                    : t("sendResetLink")}
               </button>
             </form>
+            <button
+              className="mt-5 text-sm font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-300"
+              type="button"
+              onClick={() => {
+                setMode(mode === "signIn" ? "forgotPassword" : "signIn");
+                setError("");
+                setNotice("");
+              }}
+            >
+              {mode === "signIn" ? t("forgotPassword") : t("backToSignIn")}
+            </button>
           </div>
         </div>
       </section>
@@ -212,6 +266,11 @@ export function HrDashboard() {
   const [formKind, setFormKind] = useState<"department" | "staff" | null>(null);
   const [managerSearch, setManagerSearch] = useState("");
   const [managerMatches, setManagerMatches] = useState<ManagerOption[]>([]);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordForm, setPasswordForm] =
+    useState<PasswordChangeInput>(EMPTY_PASSWORD_CHANGE);
 
   useEffect(() => {
     let active = true;
@@ -343,7 +402,6 @@ export function HrDashboard() {
     setDepartmentForm(
       department
         ? {
-            department_id: department.department_id,
             department_name: department.department_name,
             location: department.location,
             annual_budget: department.annual_budget,
@@ -361,7 +419,6 @@ export function HrDashboard() {
     setStaffForm(
       person
         ? {
-            staff_id: person.staff_id,
             first_name: person.first_name,
             last_name: person.last_name,
             gender: person.gender,
@@ -402,23 +459,20 @@ export function HrDashboard() {
     setBusy(true);
     setError("");
     try {
-      const { department_id, ...fields } = departmentForm;
-      const payload = activeDepartment ? fields : { department_id, ...fields };
-      await api(
+      const savedDepartment = await api<Department>(
         activeDepartment
           ? `/departments/${activeDepartment.department_id}`
           : "/departments",
         {
           method: activeDepartment ? "PUT" : "POST",
-          body: JSON.stringify(payload),
+          body: JSON.stringify(departmentForm),
         },
       );
       closeForm();
-      const savedDepartmentId = activeDepartment?.department_id ?? department_id;
       setNotice(
         activeDepartment
-          ? t("departmentUpdated", { name: fields.department_name, id: savedDepartmentId })
-          : t("departmentCreated", { name: fields.department_name, id: savedDepartmentId }),
+          ? t("departmentUpdated", { name: departmentForm.department_name, id: savedDepartment.department_id })
+          : t("departmentCreated", { name: departmentForm.department_name, id: savedDepartment.department_id }),
       );
       await loadData();
     } catch (requestError) {
@@ -433,7 +487,6 @@ export function HrDashboard() {
     setBusy(true);
     setError("");
     const {
-      staff_id,
       department_id,
       manager_id,
       is_transgender,
@@ -443,7 +496,6 @@ export function HrDashboard() {
     } = staffForm;
     const payload = {
       ...fields,
-      ...(activeStaff ? {} : { staff_id: Number(staff_id) }),
       department_id: department_id === "" ? null : Number(department_id),
       manager_id: manager_id === "" ? null : Number(manager_id),
       is_transgender: is_transgender === "" ? null : Number(is_transgender),
@@ -452,7 +504,7 @@ export function HrDashboard() {
     };
 
     try {
-      await api(
+      const savedStaff = await api<StaffMember>(
         activeStaff ? `/staff/${activeStaff.staff_id}` : "/staff",
         {
           method: activeStaff ? "PUT" : "POST",
@@ -461,11 +513,10 @@ export function HrDashboard() {
       );
       closeForm();
       const fullName = `${fields.first_name} ${fields.last_name}`.trim();
-      const savedStaffId = activeStaff?.staff_id ?? Number(staff_id);
       setNotice(
         activeStaff
-          ? t("staffUpdated", { name: fullName, id: savedStaffId })
-          : t("staffCreated", { name: fullName, id: savedStaffId }),
+          ? t("staffUpdated", { name: fullName, id: savedStaff.staff_id })
+          : t("staffCreated", { name: fullName, id: savedStaff.staff_id }),
       );
       await loadData();
     } catch (requestError) {
@@ -532,6 +583,43 @@ export function HrDashboard() {
     }
   }
 
+  function openPasswordDialog() {
+    setPasswordError("");
+    setPasswordForm({ ...EMPTY_PASSWORD_CHANGE });
+    setPasswordDialogOpen(true);
+  }
+
+  function closePasswordDialog() {
+    if (passwordBusy) return;
+    setPasswordDialogOpen(false);
+    setPasswordError("");
+    setPasswordForm({ ...EMPTY_PASSWORD_CHANGE });
+  }
+
+  async function submitPasswordChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPasswordBusy(true);
+    setPasswordError("");
+
+    try {
+      await api("/password", {
+        method: "POST",
+        body: JSON.stringify(passwordForm),
+      });
+      setPasswordDialogOpen(false);
+      setPasswordForm({ ...EMPTY_PASSWORD_CHANGE });
+      setNotice(t("passwordUpdated"));
+    } catch (requestError) {
+      setPasswordError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("passwordChangeError"),
+      );
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   function download(kind: "staff" | "departments") {
     const filters =
       kind === "staff"
@@ -574,7 +662,11 @@ export function HrDashboard() {
       <DashboardSidebar />
 
       <div className="lg:pl-64">
-        <DashboardHeader user={user} onSignOut={() => void signOut()} />
+        <DashboardHeader
+          user={user}
+          onChangePassword={openPasswordDialog}
+          onSignOut={() => void signOut()}
+        />
 
         <main className="mx-auto max-w-[1600px] px-4 pb-10 pt-7 sm:px-6 lg:px-8" id="overview">
           {error && <p className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300" role="alert">{error}</p>}
@@ -665,7 +757,6 @@ export function HrDashboard() {
               {formKind === "department" ? (
                 <form onSubmit={submitDepartment}>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    {!activeDepartment && <label className={fieldLabelClass}>{t("departmentId")}<input className={inputClass} type="number" min="1" required value={departmentForm.department_id || ""} onChange={(event) => setDepartmentForm({ ...departmentForm, department_id: Number(event.target.value) })} /></label>}
                     <label className={fieldLabelClass}>{t("departmentName")}<input className={inputClass} required maxLength={100} value={departmentForm.department_name} onChange={(event) => setDepartmentForm({ ...departmentForm, department_name: event.target.value })} /></label>
                     <label className={fieldLabelClass}>{t("location")}<input className={inputClass} required maxLength={100} value={departmentForm.location} onChange={(event) => setDepartmentForm({ ...departmentForm, location: event.target.value })} /></label>
                     <label className={fieldLabelClass}>{t("annualBudget")}<input className={inputClass} type="number" min="0" step="0.01" required value={departmentForm.annual_budget} onChange={(event) => setDepartmentForm({ ...departmentForm, annual_budget: event.target.value })} /></label>
@@ -676,7 +767,6 @@ export function HrDashboard() {
               ) : (
                 <form onSubmit={submitStaff}>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    {!activeStaff && <label className={fieldLabelClass}>{t("staffId")}<input className={inputClass} type="number" min="1" required value={staffForm.staff_id} onChange={(event) => setStaffForm({ ...staffForm, staff_id: Number(event.target.value) })} /></label>}
                     <label className={fieldLabelClass}>{t("firstName")}<input className={inputClass} required maxLength={50} value={staffForm.first_name} onChange={(event) => setStaffForm({ ...staffForm, first_name: event.target.value })} /></label>
                     <label className={fieldLabelClass}>{t("lastName")}<input className={inputClass} required maxLength={50} value={staffForm.last_name} onChange={(event) => setStaffForm({ ...staffForm, last_name: event.target.value })} /></label>
                     <label className={fieldLabelClass}>{t("gender")}<select className={inputClass} required value={staffForm.gender} onChange={(event) => setStaffForm({ ...staffForm, gender: event.target.value })}><option value="">{t("selectGender")}</option>{genders.map((gender) => <option key={gender}>{gender}</option>)}</select></label>
@@ -701,6 +791,115 @@ export function HrDashboard() {
                 </form>
               )}
             </div>
+          </section>
+        </div>
+      )}
+
+      {passwordDialogOpen && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closePasswordDialog();
+          }}
+        >
+          <section
+            className="my-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/20 dark:border-slate-700 dark:bg-slate-900"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="password-dialog-title"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 dark:border-slate-800 sm:px-7">
+              <div>
+                <h2
+                  className="text-lg font-semibold tracking-tight text-slate-950 dark:text-white"
+                  id="password-dialog-title"
+                >
+                  {t("changePassword")}
+                </h2>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  {t("changePasswordDescription")}
+                </p>
+              </div>
+              <button
+                className="grid size-9 shrink-0 place-items-center rounded-lg text-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-600/15 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                type="button"
+                aria-label={t("close")}
+                disabled={passwordBusy}
+                onClick={closePasswordDialog}
+              >
+                ×
+              </button>
+            </div>
+            <form
+              className="p-5 sm:p-7"
+              onSubmit={(event) => void submitPasswordChange(event)}
+            >
+              <div className="grid gap-4">
+                <label className={fieldLabelClass}>
+                  {t("currentPassword")}
+                  <input
+                    className={inputClass}
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={passwordForm.current_password}
+                    onChange={(event) =>
+                      setPasswordForm({
+                        ...passwordForm,
+                        current_password: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <label className={fieldLabelClass}>
+                  {t("newPassword")}
+                  <input
+                    className={inputClass}
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    value={passwordForm.password}
+                    onChange={(event) =>
+                      setPasswordForm({
+                        ...passwordForm,
+                        password: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <label className={fieldLabelClass}>
+                  {t("confirmNewPassword")}
+                  <input
+                    className={inputClass}
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    value={passwordForm.password_confirmation}
+                    onChange={(event) =>
+                      setPasswordForm({
+                        ...passwordForm,
+                        password_confirmation: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              {passwordError && (
+                <p
+                  className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                  role="alert"
+                >
+                  {passwordError}
+                </p>
+              )}
+              <FormActions
+                busy={passwordBusy}
+                onCancel={closePasswordDialog}
+                t={t}
+              />
+            </form>
           </section>
         </div>
       )}

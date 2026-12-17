@@ -12,6 +12,12 @@ The original PHP/MySQL dashboard is integrated into a Laravel API and localized 
 
 The frontend defaults to `http://localhost:8000/api`; override it in `frontend/.env.local` with `NEXT_PUBLIC_API_URL`. Keep the frontend and API on the same host name (`localhost`, not a mix of `localhost` and `127.0.0.1`) for the Sanctum session cookie. The configured CORS origin and `SANCTUM_STATEFUL_DOMAINS` must match the frontend host and port.
 
+## Password recovery
+
+The login page's **Forgot password?** flow sends a time-limited, single-use reset link only to HR administrator accounts. Laravel's password broker stores hashed reset tokens in `password_reset_tokens`; links expire after 60 minutes, and each new request invalidates the previously issued link. Requests are rate-limited to five per minute, and the response is the same whether an account exists or not.
+
+For local development, the default `MAIL_MAILER=log` writes reset emails to `backend/storage/logs/laravel.log`. To deliver email, configure the backend `.env` with your provider's SMTP values (`MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, and `MAIL_FROM_ADDRESS`). Set `FRONTEND_URL` to the public frontend origin; use HTTPS for both the frontend and mail-provider configuration in production. Never commit mail credentials.
+
 ## Backend and API
 
 - `backend/app/Models/` defines `Staff` and `Department` models against the original schema.

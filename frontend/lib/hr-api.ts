@@ -72,6 +72,18 @@ async function responseMessage(response: Response): Promise<string> {
   if (
     body &&
     typeof body === "object" &&
+    "errors" in body &&
+    body.errors &&
+    typeof body.errors === "object"
+  ) {
+    const firstError = Object.values(body.errors)
+      .flatMap((messages) => (Array.isArray(messages) ? messages : []))
+      .find((message): message is string => typeof message === "string");
+    if (firstError) return firstError;
+  }
+  if (
+    body &&
+    typeof body === "object" &&
     "message" in body &&
     typeof body.message === "string"
   ) {

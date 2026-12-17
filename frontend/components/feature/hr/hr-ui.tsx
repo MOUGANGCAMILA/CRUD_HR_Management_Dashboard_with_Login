@@ -9,6 +9,7 @@ export type IconName =
   | "payroll"
   | "calendar"
   | "plus"
+  | "key"
   | "download"
   | "edit"
   | "delete"
@@ -39,6 +40,7 @@ export function Icon({ name }: { name: IconName }) {
     calendar:
       "M8 2v4 M16 2v4 M3 10h18 M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2z",
     plus: "M12 5v14 M5 12h14",
+    key: "M21 2l-7.4 7.4 M15.5 7.5a5 5 0 1 1-7.07 7.07 5 5 0 0 1 7.07-7.07z M11 12l-2 2 M8 15l-2 2",
     download:
       "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3",
     edit: "M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z",
