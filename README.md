@@ -33,3 +33,4 @@ Staff and department endpoints are under `/api/staff` and `/api/departments`; `/
 `frontend/app/[locale]/` serves the `/en` and `/fr` dashboard. The HR feature lives in `frontend/components/feature/hr/`, theme setup and controls live in `frontend/components/theme/`, and `frontend/lib/hr-api.ts` centralizes credentialed API and CSRF requests. The dashboard requests staff in pages of 25 rather than loading the full staff dataset into the browser. The theme provider uses system preferences by default and stores the user's light/dark choice.
 
 Thank you
+start
