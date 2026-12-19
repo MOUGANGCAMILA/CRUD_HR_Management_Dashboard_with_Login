@@ -6,8 +6,10 @@ use App\Models\Department;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword as ResetPasswordNotification;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
@@ -107,6 +109,42 @@ class HrApiTest extends TestCase
             ->assertJsonPath('data.1.department_id', 20);
     }
 
+    public function test_department_details_location_filter_and_pagination_are_integrated(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Department::create($this->departmentData(10, 'Engineering'));
+        Department::create(array_replace($this->departmentData(20, 'Finance'), ['location' => 'Boston']));
+
+        $this->getJson('/api/departments?location=Boston&per_page=0')
+            ->assertOk()
+            ->assertJsonPath('per_page', 1)
+            ->assertJsonPath('data.0.department_id', 20)
+            ->assertJsonPath('locations', ['Austin', 'Boston']);
+
+        $this->getJson('/api/departments/20')
+            ->assertOk()
+            ->assertJsonPath('department_name', 'Finance')
+            ->assertJsonPath('staff_count', 0);
+    }
+
+    public function test_department_export_applies_filters_and_sanitizes_spreadsheet_values(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Department::create(array_replace($this->departmentData(10, '=2+2'), ['location' => '@Remote']));
+        Department::create($this->departmentData(20, 'Finance'));
+
+        $response = $this->get('/api/departments/export?search=2%2B2&location=%40Remote');
+
+        $response->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=utf-8');
+        $csv = $response->streamedContent();
+
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString("'=2+2", $csv);
+        $this->assertStringContainsString("'@Remote", $csv);
+        $this->assertStringNotContainsString('Finance', $csv);
+    }
+
     public function test_staff_records_can_be_created_updated_and_deleted(): void
     {
         Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
@@ -165,6 +203,94 @@ class HrApiTest extends TestCase
             ->assertJsonPath('0.staff_id', 202);
     }
 
+    public function test_staff_details_gender_and_manager_lookup_options_are_integrated(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        $manager = Staff::create($this->staffData(210, null, [
+            'first_name' => 'Morgan',
+            'last_name' => 'Chen',
+            'job_title' => 'Director',
+            'gender' => 'Woman',
+        ]));
+        Staff::create($this->staffData(211, null, [
+            'first_name' => 'Taylor',
+            'last_name' => 'Morgan',
+            'gender' => 'Man',
+            'manager_id' => $manager->staff_id,
+        ]));
+
+        $this->getJson('/api/staff/211')
+            ->assertOk()
+            ->assertJsonPath('staff_id', 211)
+            ->assertJsonPath('manager.staff_id', 210);
+
+        $this->getJson('/api/staff/genders')
+            ->assertOk()
+            ->assertExactJson(['Man', 'Woman']);
+
+        $this->getJson('/api/staff/managers?id=210')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.staff_id', 210);
+
+        $this->getJson('/api/staff/managers?id=210&exclude=210')
+            ->assertOk()
+            ->assertExactJson([]);
+
+        $this->getJson('/api/staff/managers?q=M')
+            ->assertOk()
+            ->assertExactJson([]);
+
+        $this->getJson('/api/staff?search=not-a-match&department_id=999&gender=Other&status=unknown')
+            ->assertOk()
+            ->assertJsonPath('total', 0);
+
+        $this->getJson('/api/staff?status=unknown')
+            ->assertOk()
+            ->assertJsonPath('total', 2);
+    }
+
+    public function test_staff_department_search_and_filtered_csv_export_are_integrated(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        $department = Department::create($this->departmentData(30, 'Finance'));
+        $manager = Staff::create($this->staffData(310, $department->department_id, [
+            'first_name' => '=Manager',
+            'job_title' => '+Director',
+        ]));
+        Staff::create($this->staffData(311, $department->department_id, [
+            'first_name' => 'Casey',
+            'gender' => '-Non-binary',
+            'manager_id' => $manager->staff_id,
+            'is_transgender' => false,
+            'is_active' => false,
+        ]));
+        Staff::create($this->staffData(312, $department->department_id, [
+            'is_transgender' => true,
+        ]));
+
+        $this->getJson('/api/staff?search=Finance&department_id=30&gender=-Non-binary&status=inactive')
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.staff_id', 311);
+
+        $response = $this->get('/api/staff/export?search=Finance&department_id=30');
+
+        $response->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=utf-8');
+        $csv = $response->streamedContent();
+
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString("'=Manager", $csv);
+        $this->assertStringContainsString("'+Director", $csv);
+        $this->assertStringContainsString("'-Non-binary", $csv);
+        $this->assertStringContainsString('Not specified', $csv);
+        $this->assertStringContainsString('Yes', $csv);
+        $this->assertStringContainsString('No', $csv);
+        $this->assertStringContainsString('Inactive', $csv);
+        $this->assertStringContainsString('Active', $csv);
+    }
+
     public function test_staff_api_validates_manager_and_department_relationships(): void
     {
         Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
@@ -175,6 +301,110 @@ class HrApiTest extends TestCase
             'department_id' => 999,
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['staff_id', 'manager_id', 'department_id']);
+    }
+
+    public function test_staff_update_rejects_self_as_manager(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Staff::create($this->staffData(320, null));
+
+        $update = $this->staffData(320, null, ['manager_id' => 320]);
+        unset($update['staff_id']);
+
+        $this->putJson('/api/staff/320', $update)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['manager_id']);
+    }
+
+    public function test_foreign_key_delete_race_returns_a_conflict_response(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Department::create($this->departmentData(40, 'Operations'));
+        DB::unprepared(<<<'SQL'
+            CREATE TRIGGER reject_department_delete
+            BEFORE DELETE ON departments
+            BEGIN
+                SELECT RAISE(FAIL, 'FOREIGN KEY constraint failed');
+            END
+        SQL);
+
+        $this->deleteJson('/api/departments/40')->assertConflict();
+    }
+
+    public function test_staff_delete_race_returns_a_conflict_response(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Staff::create($this->staffData(410, null));
+        DB::unprepared(<<<'SQL'
+            CREATE TRIGGER reject_staff_delete
+            BEFORE DELETE ON staff
+            BEGIN
+                SELECT RAISE(FAIL, 'FOREIGN KEY constraint failed');
+            END
+        SQL);
+
+        $this->deleteJson('/api/staff/410')->assertConflict();
+    }
+
+    public function test_department_delete_rethrows_unrelated_database_errors(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Department::create($this->departmentData(50, 'Operations'));
+        DB::unprepared(<<<'SQL'
+            CREATE TRIGGER reject_department_delete
+            BEFORE DELETE ON departments
+            BEGIN
+                SELECT missing_sqlite_function();
+            END
+        SQL);
+
+        $this->withoutExceptionHandling();
+        $this->expectException(QueryException::class);
+        $this->deleteJson('/api/departments/50');
+    }
+
+    public function test_staff_delete_rethrows_unrelated_database_errors(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        Staff::create($this->staffData(510, null));
+        DB::unprepared(<<<'SQL'
+            CREATE TRIGGER reject_staff_delete
+            BEFORE DELETE ON staff
+            BEGIN
+                SELECT missing_sqlite_function();
+            END
+        SQL);
+
+        $this->withoutExceptionHandling();
+        $this->expectException(QueryException::class);
+        $this->deleteJson('/api/staff/510');
+    }
+
+    public function test_csv_exports_report_when_the_output_stream_cannot_be_opened(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['is_hr_admin' => true]));
+        $this->withoutExceptionHandling();
+
+        $this->assertTrue(stream_wrapper_unregister('php'));
+        $outputBufferLevel = ob_get_level();
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            foreach (['/api/departments/export', '/api/staff/export'] as $url) {
+                try {
+                    $this->get($url)->streamedContent();
+                    $this->fail("Expected {$url} to report an output stream error.");
+                } catch (\RuntimeException $exception) {
+                    $this->assertSame('Unable to open the CSV output stream.', $exception->getMessage());
+                }
+            }
+        } finally {
+            while (ob_get_level() > $outputBufferLevel) {
+                ob_end_clean();
+            }
+            stream_wrapper_restore('php');
+            restore_error_handler();
+        }
     }
 
     public function test_login_uses_the_stateful_sanctum_session(): void
@@ -198,6 +428,41 @@ class HrApiTest extends TestCase
             ->getJson('/api/me')
             ->assertOk()
             ->assertJsonPath('email', 'hr@example.com');
+    }
+
+    public function test_login_rejects_invalid_credentials_and_logout_ends_the_session(): void
+    {
+        $user = User::factory()->create([
+            'is_hr_admin' => true,
+            'email' => 'logout@example.com',
+            'password' => 'a-strong-password',
+        ]);
+        $headers = ['Origin' => 'http://localhost:3000'];
+
+        $this->withHeaders($headers)
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'incorrect-password',
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        $this->withHeaders($headers)
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'a-strong-password',
+            ])->assertOk();
+
+        $this->withHeaders($headers)
+            ->getJson('/api/user')
+            ->assertOk()
+            ->assertJsonPath('email', $user->email);
+
+        $this->withHeaders($headers)
+            ->postJson('/api/logout')
+            ->assertOk()
+            ->assertExactJson(['message' => 'Logged out.']);
+
+        $this->assertGuest('web');
     }
 
     public function test_hr_admin_can_change_password_after_verifying_current_password(): void
@@ -366,6 +631,20 @@ class HrApiTest extends TestCase
         $updatedPassword = $user->fresh()->getAuthPassword();
         $this->assertTrue(Hash::check('new-secure-password', $updatedPassword));
         $this->assertFalse(Hash::check('old-password', $updatedPassword));
+    }
+
+    public function test_password_reset_rejects_non_admin_accounts(): void
+    {
+        $user = User::factory()->create(['is_hr_admin' => false]);
+        $token = Password::broker()->createToken($user);
+
+        $this->postJson('/api/password/reset', [
+            'email' => $user->email,
+            'token' => $token,
+            'password' => 'new-secure-password',
+            'password_confirmation' => 'new-secure-password',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
     }
 
     public function test_authenticated_non_admins_cannot_access_hr_data(): void

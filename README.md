@@ -10,6 +10,8 @@ The original PHP/MySQL dashboard is integrated into a Laravel API and localized 
 4. From `frontend/`, run `npm run dev`.
 5. Open `http://localhost:3000/en` or `http://localhost:3000/fr` and sign in.
 
+Run backend integration tests from `backend/` with `composer test`. To enforce 100% line coverage across `backend/app`, install the PHP `pcov` or `xdebug` extension and run `composer test:coverage`.
+
 The frontend defaults to `http://localhost:8000/api`; override it in `frontend/.env.local` with `NEXT_PUBLIC_API_URL`. Keep the frontend and API on the same host name (`localhost`, not a mix of `localhost` and `127.0.0.1`) for the Sanctum session cookie. The configured CORS origin and `SANCTUM_STATEFUL_DOMAINS` must match the frontend host and port.
 
 ## Password recovery

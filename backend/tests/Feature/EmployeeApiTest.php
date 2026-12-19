@@ -48,6 +48,10 @@ class EmployeeApiTest extends TestCase
             'email' => 'jordan@example.com',
         ]);
 
+        $this->getJson("/api/employees/{$employee->id}")
+            ->assertOk()
+            ->assertJsonPath('email', 'jordan@example.com');
+
         $this->putJson("/api/employees/{$employee->id}", [
             ...$this->validEmployee(),
             'email' => $employee->email,
